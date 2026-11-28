@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 
+import type { Response } from 'express';
+import { zipSync } from 'fflate';
+
 import { one, run } from '../db/client.js';
 import { HttpError, MEDIA_DIR } from './types.js';
 
@@ -73,6 +76,31 @@ export const getMedia = async (name: string) => {
 };
 
 const MEDIA_REFERENCE = /assets\/newsroom\/([a-f0-9]{16}\.(?:jpg|png|webp|gif))/g;
+
+/**
+ * Every image in a story, lead image first, as one zip for the press: the
+ * newsroom's "Download all media". Images are already compressed, so they're
+ * stored as they are. Null when the story has no images of its own.
+ */
+export const mediaArchive = async (article: { slug: string; heroImage: string | null; body: string }) => {
+  const files: Record<string, Uint8Array> = {};
+  let count = 0;
+  for (const name of referencedMedia([article])) {
+    const file = await getMedia(name);
+    if (!file) continue;
+    count += 1;
+    files[`${article.slug}/${article.slug}-${String(count).padStart(2, '0')}.${name.split('.').pop()}`] = new Uint8Array(file.bytes);
+  }
+  return count ? Buffer.from(zipSync(files, { level: 0 })) : null;
+};
+
+/** Sends a story's media as a download named after it. */
+export const sendMediaArchive = async (res: Response, article: { slug: string; heroImage: string | null; body: string }) => {
+  const archive = await mediaArchive(article);
+  if (!archive) throw new HttpError(404, 'This story has no images to download.');
+  res.setHeader('Content-Disposition', `attachment; filename="${article.slug}-media.zip"`);
+  res.type('application/zip').send(archive);
+};
 
 /** Every image a set of stories uses, so publishing ships exactly those. */
 export const referencedMedia = (articles: { heroImage: string | null; body: string }[]) => {

@@ -14,7 +14,7 @@ import {
   updateArticle,
 } from './articles.js';
 import { renderMarkdown } from './markdown.js';
-import { MAX_UPLOAD_BYTES, saveMedia } from './media.js';
+import { MAX_UPLOAD_BYTES, saveMedia, sendMediaArchive } from './media.js';
 import { MEDIA, storyPage, storyUrl } from './public.js';
 import { HttpError, type Article } from './types.js';
 import { parseArticleInput } from './validate.js';
@@ -73,8 +73,16 @@ newsroomAdmin.delete('/articles/:id', async (req, res) => {
 /** The website's story page reads this for a preview, so drafts look exactly as they will live. */
 newsroomAdmin.get('/articles/:id/story', async (req, res) => {
   const article = await getArticle(idParam(req));
+  const page = storyPage(article, await listPublished());
+  // A draft isn't public yet, so its media downloads through Admin.
+  const download = `${API_URL}/admin/newsroom/articles/${article.id}/media.zip`;
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ...storyPage(article, await listPublished()), preview: true });
+  res.json({ ...page, story: { ...page.story, media: { ...page.story.media, download } }, preview: true });
+});
+
+newsroomAdmin.get('/articles/:id/media.zip', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  await sendMediaArchive(res, await getArticle(idParam(req)));
 });
 
 newsroomAdmin.post('/render', (req, res) => {

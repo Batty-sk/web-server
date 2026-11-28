@@ -7,6 +7,7 @@ import { Router, type Response } from 'express';
 import { API_URL, SITE_URL } from '../config.js';
 import { listPublished, getPublishedBySlug } from './articles.js';
 import { mediaUrl, plainText, renderMarkdown, type RenderOptions } from './markdown.js';
+import { referencedMedia, sendMediaArchive } from './media.js';
 import { CATEGORIES, HttpError, type Article } from './types.js';
 
 /** Relative links in a story resolve against the website; images come from this API. */
@@ -37,12 +38,17 @@ export const presentCard = (article: Article) => ({
     : null,
 });
 
+/** Where a published story's images download from, as one zip. */
+export const mediaDownloadUrl = (slug: string) => `${API_URL}/newsroom/stories/${encodeURIComponent(slug)}/media.zip`;
+
 /** A whole story. The body is rendered here, escaped, by the same Markdown renderer the editor previews with. */
 export const presentStory = (article: Article) => ({
   ...presentCard(article),
   description: article.summary || plainText(article.body).slice(0, 200),
   updatedAt: article.updatedAt,
   bodyHtml: renderMarkdown(article.body, MEDIA),
+  /** The lead image and every image in the body, for "Download all media". */
+  media: { count: referencedMedia([article]).length, download: mediaDownloadUrl(article.slug) },
 });
 
 /** A story page's payload: the story and up to three others to read next. */
@@ -100,6 +106,14 @@ newsroomPublic.get('/stories/:slug', async (req, res) => {
   if (!article) throw new HttpError(404, 'That story isn’t on the Newsroom.');
   fresh(res);
   res.json(storyPage(article, await listPublished()));
+});
+
+/** "Download all media": the story's images as one zip. */
+newsroomPublic.get('/stories/:slug/media.zip', async (req, res) => {
+  const article = await getPublishedBySlug(req.params.slug);
+  if (!article) throw new HttpError(404, 'That story isn’t on the Newsroom.');
+  fresh(res);
+  await sendMediaArchive(res, article);
 });
 
 newsroomPublic.get('/rss.xml', async (_req, res) => {
