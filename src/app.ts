@@ -1,6 +1,7 @@
 import express from 'express';
 
 import { authRouter } from './auth/routes.js';
+import { friendsRouter } from './friends/routes.js';
 import { IS_PRODUCTION } from './config.js';
 import { cors } from './http/cors.js';
 import { errorHandler, HttpError } from './http/errors.js';
@@ -34,6 +35,7 @@ app.get('/health', (_req, res) => {
 app.use('/auth', authRouter('user'));
 // Before /me, which parses JSON for everything under it; uploads arrive as raw bytes.
 app.use('/me/templates', myTemplates);
+app.use('/me/friends', express.json({ limit: '2kb' }), friendsRouter);
 app.use('/me', express.json({ limit: '10kb' }), meRouter);
 
 /* Admin — a separate door, by invitation ------------------------------- */

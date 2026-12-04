@@ -1,11 +1,13 @@
 import express, { Router, type Request, type Response } from 'express';
 
 import { getUser } from '../auth/accounts.js';
-import { requireAdmin, requireUser } from '../auth/sessions.js';
+import { readSession, requireAdmin, requireUser } from '../auth/sessions.js';
+import { areFriends } from '../friends/store.js';
 import { API_URL } from '../config.js';
 import { requireSiteOrigin } from '../http/cors.js';
 import { HttpError } from '../http/errors.js';
 import { MAX_UPLOAD_BYTES, saveMedia } from '../newsroom/media.js';
+import { canAccess, moderationOf, visibilityOf, type Visibility } from './access.js';
 import { MAX_FILE_BYTES, MIME, sample } from './office.js';
 import {
   CATEGORIES,
@@ -22,10 +24,13 @@ import {
   getOwnTemplate,
   getTemplate,
   listByStatus,
+  listFriendsTemplates,
   listOwnTemplates,
   makeCover,
   previewsFor,
   removePreview,
+  setAudience,
+  sharedFile,
   submitTemplate,
   updateTemplate,
   withdrawTemplate,
@@ -55,13 +60,18 @@ const publicJson = (t: Template, previews: Preview[], creator: string) => ({
   downloads: t.downloads,
   publishedAt: t.publishedAt,
   previews: previews.map(previewJson),
-  downloadUrl: `${API_URL}/templates/${t.id}/download`,
+  downloadUrl: downloadUrl(t),
 });
+
+const downloadUrl = (t: Template) => `${API_URL}/templates/${t.id}/download`;
 
 /** What the creator sees: everything about their own template. */
 const ownJson = async (t: Template) => ({
   ...t,
   ownerId: undefined,
+  visibility: visibilityOf(t),
+  moderation: moderationOf(t),
+  downloadUrl: downloadUrl(t),
   previews: ((await previewsFor([t.id])).get(t.id) ?? []).map(previewJson),
   files: await filesFor(t.id),
 });
@@ -189,6 +199,25 @@ myTemplates.post('/:id/submit', express.json({ limit: '1kb' }), async (req, res)
   res.json({ template: await ownJson(await submitTemplate(await own(req, res))) });
 });
 
+/**
+ * Who can see it. Only You and Friends apply at once, and take it out of review
+ * or off the gallery if it was there. Everyone means asking for review, with
+ * the same checks and confirmation as submitting.
+ */
+myTemplates.post('/:id/visibility', express.json({ limit: '1kb' }), async (req, res) => {
+  const visibility = req.body?.visibility as Visibility;
+  const template = await own(req, res);
+  if (visibility === 'personal' || visibility === 'friends') {
+    return void res.json({ template: await ownJson(await setAudience(template, visibility)) });
+  }
+  if (visibility !== 'public') throw new HttpError(400, 'Choose who can see this template.', 'visibility');
+  if (visibilityOf(template) === 'public') return void res.json({ template: await ownJson(template) });
+  if (req.body?.confirm !== true) {
+    throw new HttpError(422, 'Confirm that you made this template, or have the right to share it.', 'confirm');
+  }
+  res.json({ template: await ownJson(await submitTemplate(template)) });
+});
+
 myTemplates.post('/:id/withdraw', async (req, res) => {
   res.json({ template: await ownJson(await withdrawTemplate(await own(req, res))) });
 });
@@ -216,12 +245,34 @@ publicTemplates.get('/', async (_req, res) => {
   });
 });
 
+/** Templates the signed-in person's friends share with them. Same cards as the gallery. */
+publicTemplates.get('/friends', requireUser, async (_req, res) => {
+  const templates = await listFriendsTemplates(res.locals.userId as string);
+  const [previews, names] = await Promise.all([
+    previewsFor(templates.map((t) => t.id)),
+    creatorNames([...new Set(templates.map((t) => t.ownerId))]),
+  ]);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({
+    templates: templates.map((t) => publicJson(t, previews.get(t.id) ?? [], names.get(t.ownerId) ?? 'A Squircle Labs member')),
+  });
+});
+
+/**
+ * One link for every download, checked on every request: the gallery's for
+ * everyone, a friend's for their friends, your own for you. A template you
+ * can't see looks exactly like one that doesn't exist.
+ */
 publicTemplates.get('/:id/download', async (req, res) => {
   const template = await getTemplate(String(req.params.id)).catch(() => null);
-  if (!template || template.status !== 'published') throw new HttpError(404, 'That template isn’t available.');
-  const file = await getFile(template.id, 'published');
+  const viewer = template ? await readSession(req, res, 'user') : null;
+  const allowed = template && canAccess(template, viewer, await areFriends(viewer, template.ownerId));
+  if (!template || !allowed) throw new HttpError(404, 'That template isn’t available.');
+
+  // Owners get what everyone else gets, so they can check it. Their original is under Your Templates.
+  const file = await sharedFile(template);
   if (!file) throw new HttpError(404, 'That template isn’t available.');
-  await countDownload(template.id);
+  if (viewer !== template.ownerId) await countDownload(template.id);
   sendFile(res, file, template.format);
 });
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { OWNER_EMAIL } from '../config.js';
 import { db, one, run } from '../db/client.js';
+import { deleteFriendsOf } from '../friends/store.js';
 import { deleteTemplatesOf } from '../templates/store.js';
 import type { Profile } from './types.js';
 
@@ -93,6 +94,7 @@ export const updateUserName = (id: string, name: string) =>
 export const deleteUser = async (id: string) => {
   // Their templates go with them, published or not.
   await deleteTemplatesOf(id);
+  await deleteFriendsOf(id);
   await run('DELETE FROM sessions WHERE audience = ? AND principal_id = ?', ['user', id]);
   await run('DELETE FROM user_identities WHERE user_id = ?', [id]);
   await run('DELETE FROM users WHERE id = ?', [id]);

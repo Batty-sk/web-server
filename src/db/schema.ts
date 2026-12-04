@@ -153,6 +153,41 @@ const MIGRATIONS: { name: string; sql: string }[] = [
   );
   `,
   },
+  {
+    name: 'friends-and-sharing',
+    sql: `
+  -- Who can see a template outside the public gallery. Whether it is public is
+  -- the review status: in review, published, or declined. Asking for Public
+  -- keeps this audience until the template is approved, and after a decline.
+  ALTER TABLE templates ADD COLUMN audience TEXT NOT NULL DEFAULT 'personal'
+    CHECK (audience IN ('personal', 'friends'));
+  CREATE INDEX templates_audience ON templates (owner_id, audience);
+
+  -- A friendship is mutual, stored once with the smaller id first, so the same
+  -- two people can never be friends twice.
+  CREATE TABLE friendships (
+    user_low    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    user_high   TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (user_low, user_high),
+    CHECK (user_low < user_high)
+  );
+  CREATE INDEX friendships_high ON friendships (user_high);
+
+  -- Invitation links. Only a hash of the token is kept; each link works once.
+  CREATE TABLE friend_invites (
+    id           TEXT PRIMARY KEY,
+    inviter_id   TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    token_hash   TEXT NOT NULL UNIQUE,
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT NOT NULL,
+    accepted_at  TEXT,
+    accepted_by  TEXT,
+    revoked_at   TEXT
+  );
+  CREATE INDEX friend_invites_inviter ON friend_invites (inviter_id, created_at DESC);
+  `,
+  },
 ];
 
 export const migrate = async () => {

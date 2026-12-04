@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { all, one, run } from '../db/client.js';
 import { HttpError } from '../http/errors.js';
+import type { Audience } from './access.js';
 import { clean, inspect, placeholder, type Format } from './office.js';
 
 export const CATEGORIES = ['Work', 'School', 'Writing', 'Personal'] as const;
@@ -22,6 +23,7 @@ export interface Template {
   length: number | null;
   usePlaceholder: boolean;
   status: Status;
+  audience: Audience;
   reviewNote: string;
   reviewedAt: string | null;
   submittedAt: string | null;
@@ -49,6 +51,7 @@ interface Row {
   item_count: number | null;
   use_placeholder: number;
   status: Status;
+  audience: Audience;
   review_note: string;
   reviewed_at: string | null;
   submitted_at: string | null;
@@ -69,6 +72,7 @@ const toTemplate = (row: Row): Template => ({
   length: row.item_count === null ? null : Number(row.item_count),
   usePlaceholder: Number(row.use_placeholder) === 1,
   status: row.status,
+  audience: row.audience,
   reviewNote: row.review_note,
   reviewedAt: row.reviewed_at,
   submittedAt: row.submitted_at,
@@ -105,6 +109,23 @@ export const listByStatus = async (status: Status) =>
     await all<Row>(
       `SELECT * FROM templates WHERE status = ? ORDER BY ${status === 'published' ? 'published_at DESC' : 'COALESCE(submitted_at, updated_at) ASC'}`,
       [status],
+    )
+  ).map(toTemplate);
+
+/**
+ * Every template the viewer's friends share with them: those for Friends, and
+ * any of theirs in the public gallery. The friendship is checked in the same
+ * query, so a removed friend's templates are gone from the very next request.
+ */
+export const listFriendsTemplates = async (viewerId: string) =>
+  (
+    await all<Row>(
+      `SELECT t.* FROM templates t
+       JOIN friendships f
+         ON (f.user_low = ? AND f.user_high = t.owner_id) OR (f.user_high = ? AND f.user_low = t.owner_id)
+       WHERE t.audience = 'friends' OR t.status = 'published'
+       ORDER BY t.updated_at DESC`,
+      [viewerId, viewerId],
     )
   ).map(toTemplate);
 
@@ -161,6 +182,10 @@ const saveFile = async (id: string, kind: FileKind, name: string, bytes: Buffer)
     [id, kind, name, bytes.length, createHash('sha256').update(bytes).digest('hex'), bytes, now()],
   );
 };
+
+/** The template's title as a file name. */
+const downloadName = (template: Template) =>
+  `${template.title.replace(/[\\/:*?"<>|]+/g, '').trim() || 'Template'}.${template.format}`;
 
 /** "Q3 board-update_FINAL.docx" → "Q3 board update FINAL" */
 const titleFromFilename = (filename: string) =>
@@ -254,7 +279,7 @@ export const submitTemplate = async (template: Template) => {
 
   const source = await getFile(template.id, template.usePlaceholder ? 'placeholder' : 'original');
   if (!source) throw new HttpError(409, 'The file is missing. Upload it again.');
-  const name = `${template.title.replace(/[\\/:*?"<>|]+/g, '').trim() || 'Template'}.${template.format}`;
+  const name = downloadName(template);
   await saveFile(template.id, 'published', name, clean(source.bytes));
 
   const stamp = now();
@@ -264,6 +289,36 @@ export const submitTemplate = async (template: Template) => {
     template.id,
   ]);
   return getTemplate(template.id);
+};
+
+/**
+ * Only you, or your friends. Leaving Public this way takes it out of review or
+ * off the gallery straight away; a decline stays on record so its note is kept.
+ */
+export const setAudience = async (template: Template, audience: Audience) => {
+  if (audience === 'friends' && !template.title.trim()) {
+    throw new HttpError(422, 'Give your template a title before you share it.', 'title');
+  }
+  await run(
+    `UPDATE templates SET audience = ?,
+       status = CASE WHEN status IN ('in_review', 'published') THEN 'draft' ELSE status END,
+       updated_at = ? WHERE id = ?`,
+    [audience, now(), template.id],
+  );
+  return getTemplate(template.id);
+};
+
+/**
+ * The file anyone but the owner downloads. Once submitted, that's the exact
+ * file reviewers check. Otherwise it's made from the current version, with the
+ * same personal details removed and placeholder text if the owner chose it.
+ */
+export const sharedFile = async (template: Template) => {
+  if (template.status === 'in_review' || template.status === 'published') return getFile(template.id, 'published');
+  const source = await getFile(template.id, template.usePlaceholder ? 'placeholder' : 'original');
+  if (!source) return null;
+  const name = downloadName(template);
+  return { name, bytes: clean(source.bytes) };
 };
 
 /** Back to a draft: out of the review queue, or off the gallery. */
