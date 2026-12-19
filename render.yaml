@@ -38,3 +38,7 @@ services:
         sync: false
       - key: APPLE_PRIVATE_KEY
         sync: false
+      - key: GITHUB_SITE_REPO
+        sync: false
+      - key: GITHUB_DISPATCH_TOKEN
+        sync: false

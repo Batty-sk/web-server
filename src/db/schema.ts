@@ -188,6 +188,19 @@ const MIGRATIONS: { name: string; sql: string }[] = [
   CREATE INDEX friend_invites_inviter ON friend_invites (inviter_id, created_at DESC);
   `,
   },
+  {
+    name: 'newsroom-seo',
+    sql: `
+  -- How a story appears in search results and link previews. Empty values fall
+  -- back to the headline, the summary and the lead image.
+  ALTER TABLE articles ADD COLUMN seo_title TEXT NOT NULL DEFAULT '';
+  ALTER TABLE articles ADD COLUMN seo_description TEXT NOT NULL DEFAULT '';
+  ALTER TABLE articles ADD COLUMN social_image TEXT;
+  ALTER TABLE articles ADD COLUMN social_width INTEGER;
+  ALTER TABLE articles ADD COLUMN social_height INTEGER;
+  ALTER TABLE articles ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
+  `,
+  },
 ];
 
 export const migrate = async () => {

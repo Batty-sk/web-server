@@ -82,7 +82,9 @@ const MEDIA_REFERENCE = /assets\/newsroom\/([a-f0-9]{16}\.(?:jpg|png|webp|gif))/
  * newsroom's "Download all media". Images are already compressed, so they're
  * stored as they are. Null when the story has no images of its own.
  */
-export const mediaArchive = async (article: { slug: string; heroImage: string | null; body: string }) => {
+type WithMedia = { heroImage: string | null; socialImage?: string | null; body: string };
+
+export const mediaArchive = async (article: WithMedia & { slug: string }) => {
   const files: Record<string, Uint8Array> = {};
   let count = 0;
   for (const name of referencedMedia([article])) {
@@ -95,7 +97,7 @@ export const mediaArchive = async (article: { slug: string; heroImage: string | 
 };
 
 /** Sends a story's media as a download named after it. */
-export const sendMediaArchive = async (res: Response, article: { slug: string; heroImage: string | null; body: string }) => {
+export const sendMediaArchive = async (res: Response, article: WithMedia & { slug: string }) => {
   const archive = await mediaArchive(article);
   if (!archive) throw new HttpError(404, 'This story has no images to download.');
   res.setHeader('Content-Disposition', `attachment; filename="${article.slug}-media.zip"`);
@@ -103,10 +105,10 @@ export const sendMediaArchive = async (res: Response, article: { slug: string; h
 };
 
 /** Every image a set of stories uses, so publishing ships exactly those. */
-export const referencedMedia = (articles: { heroImage: string | null; body: string }[]) => {
+export const referencedMedia = (articles: WithMedia[]) => {
   const names = new Set<string>();
   for (const article of articles) {
-    for (const text of [article.heroImage ?? '', article.body]) {
+    for (const text of [article.heroImage ?? '', article.socialImage ?? '', article.body]) {
       for (const match of text.matchAll(MEDIA_REFERENCE)) names.add(match[1]!);
     }
   }

@@ -16,6 +16,7 @@ import {
 import { renderMarkdown } from './markdown.js';
 import { MAX_UPLOAD_BYTES, saveMedia, sendMediaArchive } from './media.js';
 import { MEDIA, storyPage, storyUrl } from './public.js';
+import { requestSiteRebuild } from './rebuild.js';
 import { HttpError, type Article } from './types.js';
 import { parseArticleInput } from './validate.js';
 
@@ -50,23 +51,29 @@ newsroomAdmin.get('/articles/:id', async (req, res) => {
   res.json({ article: present(await getArticle(idParam(req))) });
 });
 
-// Readers get stories straight from the database, so saving a published story
-// is publishing it, and publishing is instant.
+// Saving a published story is publishing it. The JSON API has it at once; its
+// static page follows when the website has rebuilt, about a minute later.
 newsroomAdmin.patch('/articles/:id', async (req, res) => {
   const article = await updateArticle(idParam(req), parseArticleInput(req.body), editor(res));
+  if (article.status === 'published') requestSiteRebuild(`updated ${article.slug}`);
   res.json({ article: present(article) });
 });
 
 newsroomAdmin.post('/articles/:id/publish', async (req, res) => {
-  res.json({ article: present(await publishArticle(idParam(req), editor(res))) });
+  const article = await publishArticle(idParam(req), editor(res));
+  requestSiteRebuild(`published ${article.slug}`);
+  res.json({ article: present(article) });
 });
 
 newsroomAdmin.post('/articles/:id/unpublish', async (req, res) => {
-  res.json({ article: present(await unpublishArticle(idParam(req), editor(res))) });
+  const article = await unpublishArticle(idParam(req), editor(res));
+  requestSiteRebuild(`unpublished ${article.slug}`);
+  res.json({ article: present(article) });
 });
 
 newsroomAdmin.delete('/articles/:id', async (req, res) => {
-  await deleteArticle(idParam(req));
+  const article = await deleteArticle(idParam(req));
+  if (article.status === 'published') requestSiteRebuild(`deleted ${article.slug}`);
   res.status(204).end();
 });
 

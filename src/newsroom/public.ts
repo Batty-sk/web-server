@@ -13,7 +13,8 @@ import { CATEGORIES, HttpError, type Article } from './types.js';
 /** Relative links in a story resolve against the website; images come from this API. */
 export const MEDIA: RenderOptions = { base: `${SITE_URL}/`, mediaBase: `${API_URL}/media/` };
 
-export const storyUrl = (slug: string) => `${SITE_URL}/newsroom/story/?slug=${encodeURIComponent(slug)}`;
+/** Each published story is its own static page, built by the website's GitHub Action. */
+export const storyUrl = (slug: string) => `${SITE_URL}/newsroom/${encodeURIComponent(slug)}/`;
 
 /** Drafts in preview have no date yet; they show today's. */
 const storyDate = (article: Article) => article.publishedAt ?? new Date().toISOString();
@@ -41,11 +42,29 @@ export const presentCard = (article: Article) => ({
 /** Where a published story's images download from, as one zip. */
 export const mediaDownloadUrl = (slug: string) => `${API_URL}/newsroom/stories/${encodeURIComponent(slug)}/media.zip`;
 
+/** The lead image, or the one chosen for link previews. */
+const socialImage = (article: Article) => {
+  if (article.socialImage) {
+    return { url: mediaUrl(article.socialImage, MEDIA), alt: article.heroAlt || article.title, width: article.socialWidth, height: article.socialHeight };
+  }
+  return article.heroImage
+    ? { url: mediaUrl(article.heroImage, MEDIA), alt: article.heroAlt, width: article.heroWidth, height: article.heroHeight }
+    : null;
+};
+
 /** A whole story. The body is rendered here, escaped, by the same Markdown renderer the editor previews with. */
 export const presentStory = (article: Article) => ({
   ...presentCard(article),
-  description: article.summary || plainText(article.body).slice(0, 200),
+  description: article.seoDescription || article.summary || plainText(article.body).slice(0, 200),
   updatedAt: article.updatedAt,
+  /** What search engines and link previews show. Empty fields have already fallen back. */
+  seo: {
+    /** The whole <title>: the editor's own words as they are, or the headline and the Newsroom's name. */
+    title: article.seoTitle || `${article.title || 'Untitled story'} — Squircle Labs Newsroom`,
+    socialTitle: article.seoTitle || article.title,
+    image: socialImage(article),
+    noindex: article.noindex,
+  },
   bodyHtml: renderMarkdown(article.body, MEDIA),
   /** The lead image and every image in the body, for "Download all media". */
   media: { count: referencedMedia([article]).length, download: mediaDownloadUrl(article.slug) },
@@ -99,6 +118,16 @@ newsroomPublic.get('/stories', async (req, res) => {
   const stories = await listPublished();
   fresh(res);
   res.json({ stories: (Number.isInteger(limit) && limit > 0 ? stories.slice(0, limit) : stories).map(presentCard) });
+});
+
+/**
+ * Everything the website's build needs in one request: every published story,
+ * whole, newest first. Each page's "Latest News" is the next three in this list.
+ */
+newsroomPublic.get('/site', async (_req, res) => {
+  const stories = await listPublished();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ generatedAt: new Date().toISOString(), stories: stories.map(presentStory) });
 });
 
 newsroomPublic.get('/stories/:slug', async (req, res) => {

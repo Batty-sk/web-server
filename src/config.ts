@@ -20,6 +20,15 @@ export const SITE_URL = origin(required('SITE_URL', 'http://localhost:8080'));
 /** This server's public origin, used to build OAuth redirect URIs. */
 export const API_URL = origin(required('API_URL', `http://localhost:${PORT}`));
 
+/**
+ * The website is built on GitHub Actions, with every published story as its own
+ * page. When the Newsroom changes, the server asks GitHub to build it again.
+ * Without these, the site still rebuilds on its hourly schedule.
+ */
+export const SITE_REBUILD = env('GITHUB_DISPATCH_TOKEN') && env('GITHUB_SITE_REPO')
+  ? { token: env('GITHUB_DISPATCH_TOKEN')!, repo: env('GITHUB_SITE_REPO')! }
+  : null;
+
 /** Pages allowed to call the API with credentials. */
 export const ALLOWED_ORIGINS = new Set(
   [SITE_URL, ...(env('EXTRA_ORIGINS')?.split(',') ?? [])].map((o) => origin(o.trim())),

@@ -5,19 +5,25 @@ The Squircle Labs API. It handles everything on [squircle.london](https://squirc
 - **Accounts.** People sign up and sign in with Apple or Google. This will later cover Manuscript subscriptions.
 - **Community templates.** People share their own templates. Squircle Labs reviews each one before it appears in the gallery.
 - **Admin.** A separate sign-in, by invitation only. It holds the Newsroom editor for now.
-- **The Newsroom.** Stories live in the database. The website's Newsroom pages read them from a public JSON API.
+- **The Newsroom.** Stories live in the database. The website's build reads them from a public JSON API
+  and writes each one as a static page, so search engines and link previews see the whole story.
 
-The website stays static on GitHub Pages. The Newsroom pages, and the Newsroom tile on the home page,
-fetch published stories from this server. `/account/` and `/admin/` call it with credentials. Every other
-page works without it.
+The website stays static on GitHub Pages, built by GitHub Actions. Its build fetches every published story
+from `GET /newsroom/site` and writes `newsroom/<slug>/`, the Newsroom index, the home page tile and the
+sitemap. Readers never wait for this server. `/account/` and `/admin/` call it with credentials.
 
-This server never writes to the website's repository. A story is live the moment it's published, and
-nothing here holds a GitHub token.
+This server never writes to the website's repository. When a story is published, changed, unpublished or
+deleted, it asks GitHub to rebuild the site (a `repository_dispatch`, with `GITHUB_DISPATCH_TOKEN`); the
+page is live about a minute later. Until then the website's story page shows it from the JSON API. The site
+also rebuilds every hour, so a missed dispatch only delays a change.
 
 ```text
  squircle.london (GitHub Pages)                api.squircle.london (Render)        Turso
  ─────────────────────────────                  ──────────────────────────          ─────
- /newsroom/, home tile ── fetch, public ──────▶  /newsroom/*, /media/* ──────────▶  articles, media
+ GitHub Actions build ─── fetch, public ──────▶  /newsroom/site         ──────────▶  articles
+   ▲  └─▶ newsroom/<slug>/, sitemap.xml
+   └──── repository_dispatch ◀── on publish ───  /admin/newsroom/*
+ story images, previews ─ fetch, public ──────▶  /newsroom/*, /media/* ──────────▶  articles, media
  /account/  ── fetch, credentials ────────────▶  /auth/*, /me           ──────────▶  users, sessions
  /admin/    ── fetch, credentials ────────────▶  /admin/auth/*,         ──────────▶  admins, articles, media
                                                   /admin/newsroom/*
@@ -39,6 +45,7 @@ all the runtime dependencies.
 | `GET /admin/auth/session`, `POST /admin/auth/sign-out` | admin | |
 | `/admin/newsroom/articles[/:id][/publish\|/unpublish\|/story]` | admin | Stories. `/story` is a draft in the same shape as the public one, for previews. |
 | `POST /admin/newsroom/uploads`, `POST /admin/newsroom/render` | admin | Images and Markdown preview. |
+| `GET /newsroom/site` | anyone | Every published story, whole, newest first: what the website's build reads. |
 | `GET /newsroom/stories[?limit=n]` | anyone | Published stories, newest first, as cards. |
 | `GET /newsroom/stories/:slug` | anyone | One story with its body as HTML, plus three more to read. |
 | `GET /newsroom/rss.xml` | anyone | The RSS feed. |
@@ -190,19 +197,24 @@ At [console.cloud.google.com](https://console.cloud.google.com):
 1. Push this repository to GitHub, for example `Batty-sk/squircle-server`.
 2. On Render: **New → Blueprint**, pick the repository. Render reads `render.yaml`.
 3. Fill in the values marked `sync: false`: `OWNER_EMAIL`, the Turso, Google and Apple values. Render generates `SESSION_SECRET`.
+   For rebuilds on publish, also set `GITHUB_SITE_REPO` (the website's repository, `owner/name`) and
+   `GITHUB_DISPATCH_TOKEN`: a fine-grained personal access token for that one repository with
+   **Contents: Read and write**, which is the permission GitHub requires for `repository_dispatch`.
+   The token can't push anything here: the server only ever calls the dispatch endpoint.
 4. **Settings → Custom Domains → Add** `api.squircle.london`. Render shows a CNAME target (`squircle-server.onrender.com`).
    Add that CNAME record at your DNS provider. Render then issues the HTTPS certificate.
 5. Open `https://api.squircle.london/health`. It should say `{"ok":true}`.
 
 **About the free plan:** the server sleeps after 15 minutes without requests and takes about a minute to
-wake. The Account and Admin pages say "Waking up…" while that happens, and the Newsroom shows its
-loading state. Other pages are unaffected. Render's Starter plan keeps the server awake, which matters
+wake. The Account and Admin pages say "Waking up…" while that happens. Newsroom readers aren't affected:
+they get static pages. The site's build waits for the server to wake. Render's Starter plan keeps the server awake, which matters
 once the Newsroom has readers.
 
 ### 5. Check it
 
 - `https://squircle.london/account/`: sign up with Apple, then sign out and in with Google using the same email. Both appear under **Signs in with**.
-- `https://squircle.london/admin/`: sign in as `OWNER_EMAIL`, edit a story and press **Update**. Reload the story on the Newsroom: the change is already there.
+- `https://squircle.london/admin/`: sign in as `OWNER_EMAIL`, edit a story and press **Update**. The website's **Actions** tab shows a run for `newsroom-updated`; when it
+  finishes, the story's page has the change.
 
 ## Database migrations
 

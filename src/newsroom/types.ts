@@ -25,6 +25,13 @@ export interface Article {
   heroWidth: number | null;
   heroHeight: number | null;
   featured: boolean;
+  /** Search and social. Empty means "use the headline, summary or lead image". */
+  seoTitle: string;
+  seoDescription: string;
+  socialImage: string | null;
+  socialWidth: number | null;
+  socialHeight: number | null;
+  noindex: boolean;
   status: Status;
   publishedAt: string | null;
   createdAt: string;
@@ -45,4 +52,10 @@ export interface ArticleInput {
   heroHeight?: number | null;
   featured?: boolean;
   publishedAt?: string | null;
+  seoTitle?: string;
+  seoDescription?: string;
+  socialImage?: string | null;
+  socialWidth?: number | null;
+  socialHeight?: number | null;
+  noindex?: boolean;
 }

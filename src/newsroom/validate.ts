@@ -6,7 +6,15 @@ export const LIMITS = {
   body: 100_000,
   slug: 80,
   heroAlt: 200,
+  seoTitle: 120,
+  seoDescription: 300,
 } as const;
+
+/**
+ * Stories live at newsroom/<slug>/, beside the Newsroom's own folders. These
+ * names are already pages, so no story can take them.
+ */
+export const RESERVED_SLUGS = new Set(['story', 'assets', 'feed', 'rss', 'index']);
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const IMAGE_PATH = new RegExp(`^${MEDIA_DIR}/[a-f0-9]{16}\\.(?:jpg|png|webp|gif)$`);
@@ -74,6 +82,7 @@ export const parseArticleInput = (raw: unknown): ArticleInput => {
     if (slug && !SLUG_PATTERN.test(slug)) {
       throw new HttpError(400, 'Use lowercase letters, numbers and single hyphens in the URL.', 'slug');
     }
+    if (RESERVED_SLUGS.has(slug)) throw new HttpError(409, 'The Newsroom already uses that URL. Choose another.', 'slug');
     input.slug = slug;
   }
 
@@ -85,6 +94,29 @@ export const parseArticleInput = (raw: unknown): ArticleInput => {
     } else {
       throw new HttpError(400, 'Upload the image through the Newsroom.', 'heroImage');
     }
+  }
+
+  if ('socialImage' in body) {
+    if (body.socialImage === null || body.socialImage === '') {
+      input.socialImage = null;
+    } else if (typeof body.socialImage === 'string' && IMAGE_PATH.test(body.socialImage)) {
+      input.socialImage = body.socialImage;
+    } else {
+      throw new HttpError(400, 'Upload the image through the Newsroom.', 'socialImage');
+    }
+  }
+
+  if ('socialWidth' in body) input.socialWidth = dimension(body.socialWidth, 'socialWidth');
+  if ('socialHeight' in body) input.socialHeight = dimension(body.socialHeight, 'socialHeight');
+
+  if ('seoTitle' in body) input.seoTitle = text(body.seoTitle, 'Search title', LIMITS.seoTitle).replace(/\s+/g, ' ').trim();
+  if ('seoDescription' in body) {
+    input.seoDescription = text(body.seoDescription, 'Search description', LIMITS.seoDescription).replace(/\s+/g, ' ').trim();
+  }
+
+  if ('noindex' in body) {
+    if (typeof body.noindex !== 'boolean') throw new HttpError(400, 'Hide from search must be on or off.', 'noindex');
+    input.noindex = body.noindex;
   }
 
   if ('heroWidth' in body) input.heroWidth = dimension(body.heroWidth, 'heroWidth');

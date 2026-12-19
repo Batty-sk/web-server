@@ -1,6 +1,6 @@
 import { all, one, run } from '../db/client.js';
 import { HttpError, type Article, type ArticleInput, type PublishedArticle } from './types.js';
-import { slugify } from './validate.js';
+import { RESERVED_SLUGS, slugify } from './validate.js';
 
 interface Row {
   id: number;
@@ -15,6 +15,12 @@ interface Row {
   hero_width: number | null;
   hero_height: number | null;
   featured: number;
+  seo_title: string;
+  seo_description: string;
+  social_image: string | null;
+  social_width: number | null;
+  social_height: number | null;
+  noindex: number;
   status: Article['status'];
   published_at: string | null;
   created_at: string;
@@ -34,6 +40,12 @@ const toArticle = (row: Row): Article => ({
   heroWidth: row.hero_width === null ? null : Number(row.hero_width),
   heroHeight: row.hero_height === null ? null : Number(row.hero_height),
   featured: Number(row.featured) === 1,
+  seoTitle: row.seo_title ?? '',
+  seoDescription: row.seo_description ?? '',
+  socialImage: row.social_image,
+  socialWidth: row.social_width === null ? null : Number(row.social_width),
+  socialHeight: row.social_height === null ? null : Number(row.social_height),
+  noindex: Number(row.noindex) === 1,
   status: row.status,
   publishedAt: row.published_at,
   createdAt: row.created_at,
@@ -43,7 +55,7 @@ const toArticle = (row: Row): Article => ({
 const now = () => new Date().toISOString();
 
 const slugTaken = async (slug: string, id: number) =>
-  Boolean(await one('SELECT 1 FROM articles WHERE slug = ? AND id != ?', [slug, id]));
+  RESERVED_SLUGS.has(slug) || Boolean(await one('SELECT 1 FROM articles WHERE slug = ? AND id != ?', [slug, id]));
 
 const uniqueSlug = async (base: string, id: number) => {
   const root = base || 'untitled';
@@ -83,11 +95,14 @@ const save = async (article: Article, editorId: string | null): Promise<Article>
       `UPDATE articles SET
          slug = ?, slug_custom = ?, title = ?, summary = ?, category = ?, body = ?,
          hero_image = ?, hero_alt = ?, hero_width = ?, hero_height = ?, featured = ?,
+         seo_title = ?, seo_description = ?, social_image = ?, social_width = ?, social_height = ?, noindex = ?,
          status = ?, published_at = ?, updated_at = ?, updated_by = ?
        WHERE id = ?`,
       [
         article.slug, article.slugCustom ? 1 : 0, article.title, article.summary, article.category, article.body,
         article.heroImage, article.heroAlt, article.heroWidth, article.heroHeight, article.featured ? 1 : 0,
+        article.seoTitle, article.seoDescription, article.socialImage, article.socialWidth, article.socialHeight,
+        article.noindex ? 1 : 0,
         article.status, article.publishedAt, now(), editorId, article.id,
       ],
     );
@@ -112,7 +127,7 @@ export const updateArticle = async (id: number, input: ArticleInput, editorId: s
   const current = await getArticle(id);
   const next: Article = { ...current };
 
-  for (const key of ['title', 'summary', 'category', 'body', 'heroAlt', 'featured', 'publishedAt'] as const) {
+  for (const key of ['title', 'summary', 'category', 'body', 'heroAlt', 'featured', 'publishedAt', 'seoTitle', 'seoDescription', 'noindex'] as const) {
     if (input[key] !== undefined) (next as unknown as Record<string, unknown>)[key] = input[key];
   }
 
@@ -121,6 +136,12 @@ export const updateArticle = async (id: number, input: ArticleInput, editorId: s
     next.heroWidth = input.heroImage ? (input.heroWidth ?? null) : null;
     next.heroHeight = input.heroImage ? (input.heroHeight ?? null) : null;
     if (!input.heroImage) next.heroAlt = '';
+  }
+
+  if (input.socialImage !== undefined) {
+    next.socialImage = input.socialImage;
+    next.socialWidth = input.socialImage ? (input.socialWidth ?? null) : null;
+    next.socialHeight = input.socialImage ? (input.socialHeight ?? null) : null;
   }
 
   // URLs are permanent once a story is public: links to it are already out in the world.
