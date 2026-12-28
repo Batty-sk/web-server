@@ -200,7 +200,8 @@ At [console.cloud.google.com](https://console.cloud.google.com):
    For rebuilds on publish, also set `GITHUB_SITE_REPO` (the website's repository, `owner/name`) and
    `GITHUB_DISPATCH_TOKEN`: a fine-grained personal access token for that one repository with
    **Contents: Read and write**, which is the permission GitHub requires for `repository_dispatch`.
-   The token can't push anything here: the server only ever calls the dispatch endpoint.
+   The server only uses it to start a build, but that permission also lets its holder change the website's
+   code: keep it in Render and nowhere else.
 4. **Settings → Custom Domains → Add** `api.squircle.london`. Render shows a CNAME target (`squircle-server.onrender.com`).
    Add that CNAME record at your DNS provider. Render then issues the HTTPS certificate.
 5. Open `https://api.squircle.london/health`. It should say `{"ok":true}`.

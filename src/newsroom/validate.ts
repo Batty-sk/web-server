@@ -71,7 +71,7 @@ export const parseArticleInput = (raw: unknown): ArticleInput => {
   if ('heroAlt' in body) input.heroAlt = text(body.heroAlt, 'Image description', LIMITS.heroAlt).trim();
 
   if ('category' in body) {
-    if (typeof body.category !== 'string' || !(body.category in CATEGORIES)) {
+    if (typeof body.category !== 'string' || !Object.hasOwn(CATEGORIES, body.category)) {
       throw new HttpError(400, 'Choose a category.', 'category');
     }
     input.category = body.category as Category;

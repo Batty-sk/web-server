@@ -29,3 +29,11 @@ test('a story cannot take a URL the Newsroom already uses', () => {
   for (const slug of RESERVED_SLUGS) fails({ slug }, 'slug');
   assert.equal(parseArticleInput({ slug: 'story-time' }).slug, 'story-time');
 });
+
+test('categories: the four we have, and nothing else', () => {
+  for (const category of ['press-release', 'update', 'feature', 'our-thinking']) {
+    assert.equal(parseArticleInput({ category }).category, category);
+  }
+  // The database no longer checks, so names every object has must fail here.
+  for (const category of ['thinking', '', 'toString', 'constructor', 4]) fails({ category }, 'category');
+});

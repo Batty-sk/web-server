@@ -4,6 +4,7 @@ export const CATEGORIES = {
   'press-release': 'Press Release',
   update: 'Update',
   feature: 'Feature',
+  'our-thinking': 'Our Thinking',
 } as const;
 
 export type Category = keyof typeof CATEGORIES;

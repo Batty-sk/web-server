@@ -201,6 +201,19 @@ const MIGRATIONS: { name: string; sql: string }[] = [
   ALTER TABLE articles ADD COLUMN noindex INTEGER NOT NULL DEFAULT 0;
   `,
   },
+  {
+    name: 'newsroom-open-categories',
+    sql: `
+  -- The first table only allowed three categories. SQLite can't change a CHECK,
+  -- so the column is copied, dropped and renamed; no story is rewritten by hand.
+  -- newsroom/validate.ts decides what's allowed now, so the next category needs
+  -- no migration.
+  ALTER TABLE articles ADD COLUMN category_open TEXT NOT NULL DEFAULT 'update';
+  UPDATE articles SET category_open = category;
+  ALTER TABLE articles DROP COLUMN category;
+  ALTER TABLE articles RENAME COLUMN category_open TO category;
+  `,
+  },
 ];
 
 export const migrate = async () => {
