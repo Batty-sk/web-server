@@ -2,7 +2,7 @@
  * Asks GitHub Actions to rebuild the website, so a published, changed or
  * removed story reaches its static page. Edits that land close together share
  * one build. Failing to ask never fails the edit: the site also rebuilds every
- * hour on its own.
+ * six hours on its own.
  */
 import { SITE_REBUILD } from '../config.js';
 

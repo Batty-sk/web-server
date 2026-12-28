@@ -15,7 +15,7 @@ sitemap. Readers never wait for this server. `/account/` and `/admin/` call it w
 This server never writes to the website's repository. When a story is published, changed, unpublished or
 deleted, it asks GitHub to rebuild the site (a `repository_dispatch`, with `GITHUB_DISPATCH_TOKEN`); the
 page is live about a minute later. Until then the website's story page shows it from the JSON API. The site
-also rebuilds every hour, so a missed dispatch only delays a change.
+also rebuilds every six hours, so a missed dispatch only delays a change.
 
 ```text
  squircle.london (GitHub Pages)                api.squircle.london (Render)        Turso
